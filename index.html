@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Ultimate 3D Flight Simulator</title>
+<style>
+body { margin:0; overflow:hidden; }
+#hud {
+ position:absolute;
+ top:10px;
+ left:10px;
+ color:white;
+ font-family:Arial;
+}
+#radar {
+ position:absolute;
+ bottom:20px;
+ right:20px;
+ width:150px;
+ height:150px;
+ background:rgba(0,0,0,0.6);
+ border:2px solid lime;
+}
+</style>
+</head>
+<body>
+
+<div id="hud"></div>
+<canvas id="radar"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.158/build/three.min.js"></script>
+
+<script>
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75,innerWidth/innerHeight,0.1,10000);
+const renderer = new THREE.WebGLRenderer();
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+
+scene.background = new THREE.Color(0x87CEEB);
+
+// LIGHT
+const light = new THREE.DirectionalLight(0xffffff,1);
+light.position.set(100,200,100);
+scene.add(light);
+
+// PLANE
+const planeGeo = new THREE.BoxGeometry(4,1,8);
+const planeMat = new THREE.MeshStandardMaterial({color:0xffffff});
+const player = new THREE.Mesh(planeGeo,planeMat);
+scene.add(player);
+
+// GROUND
+const groundGeo = new THREE.PlaneGeometry(20000,20000);
+const groundMat = new THREE.MeshStandardMaterial({color:0x228B22});
+const ground = new THREE.Mesh(groundGeo,groundMat);
+ground.rotation.x = -Math.PI/2;
+scene.add(ground);
+
+// AIRCRAFT CARRIER
+const carrierGeo = new THREE.BoxGeometry(200,5,40);
+const carrier = new THREE.Mesh(carrierGeo,new THREE.MeshStandardMaterial({color:0x555555}));
+carrier.position.set(1000,2.5,0);
+scene.add(carrier);
+
+// AI ENEMY
+function spawnEnemy(x){
+ const enemy = new THREE.Mesh(
+   new THREE.BoxGeometry(4,1,8),
+   new THREE.MeshStandardMaterial({color:0xff0000})
+ );
+ enemy.position.set(x,200,0);
+ scene.add(enemy);
+ return enemy;
+}
+let enemies = [spawnEnemy(300), spawnEnemy(600)];
+
+let velocity = new THREE.Vector3();
+let throttle=0.5;
+let health=100;
+let score = localStorage.getItem("score") || 0;
+
+let cockpit=false;
+document.addEventListener("keydown",e=>{
+ if(e.key==="c") cockpit=!cockpit;
+ if(e.key==="ArrowUp") throttle+=0.05;
+ if(e.key==="ArrowDown") throttle-=0.05;
+});
+
+function updatePhysics(){
+ throttle=Math.max(0,1,throttle);
+
+ velocity.z -= throttle*0.5;
+ velocity.y -= 0.2;
+ velocity.multiplyScalar(0.99);
+
+ player.position.add(velocity);
+
+ // lift
+ velocity.y += Math.abs(velocity.z)*0.02;
+
+ // crash
+ if(player.position.y<2){
+   health=0;
+ }
+
+ // carrier landing bonus
+ if(player.position.distanceTo(carrier.position)<100 && Math.abs(velocity.y)<1){
+   score+=100;
+   localStorage.setItem("score",score);
+ }
+}
+
+function updateAI(){
+ enemies.forEach(e=>{
+   const dir = player.position.clone().sub(e.position).normalize();
+   e.position.add(dir.multiplyScalar(0.5));
+ });
+}
+
+function updateCamera(){
+ if(cockpit){
+   camera.position.copy(player.position);
+ } else {
+   camera.position.set(
+     player.position.x,
+     player.position.y+20,
+     player.position.z+50
+   );
+ }
+ camera.lookAt(player.position);
+}
+
+function drawRadar(){
+ const canvas = document.getElementById("radar");
+ const ctx = canvas.getContext("2d");
+ ctx.clearRect(0,0,150,150);
+ ctx.fillStyle="lime";
+ enemies.forEach(e=>{
+   const dx = (e.position.x-player.position.x)/10;
+   const dz = (e.position.z-player.position.z)/10;
+   ctx.fillRect(75+dx,75+dz,4,4);
+ });
+}
+
+function updateHUD(){
+ document.getElementById("hud").innerHTML=
+ `Throttle:${throttle.toFixed(2)}<br>
+ Health:${health}<br>
+ Score:${score}<br>
+ Camera:${cockpit?"Cockpit":"Chase"}`;
+}
+
+function animate(){
+ requestAnimationFrame(animate);
+ updatePhysics();
+ updateAI();
+ updateCamera();
+ updateHUD();
+ drawRadar();
+ renderer.render(scene,camera);
+}
+animate();
+</script>
+</body>
+</html>
